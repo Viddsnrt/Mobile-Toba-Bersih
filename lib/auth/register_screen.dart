@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
+import 'package:toba_bersih/core/constant.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -28,7 +29,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
   String? _selectedWilayahId;
   bool _isLoadingWilayah = true;
 
-  final String ipAddress = '10.107.61.195'; // Pastikan IP sesuai
 
   @override
   void initState() {
@@ -39,7 +39,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   // 🔥 FUNGSI MENGAMBIL DATA WILAYAH DARI BACKEND
   Future<void> _fetchWilayah() async {
     try {
-      var url = Uri.parse('http://$ipAddress:5000/api/wilayah/public');
+      var url = Uri.parse(ApiConfig.wilayahPublic);
       var response = await http.get(url);
 
       if (response.statusCode == 200) {
@@ -74,7 +74,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     });
 
     try {
-      var url = Uri.parse('http://$ipAddress:5000/api/auth/register');
+      var url = Uri.parse(ApiConfig.register);
       var response = await http.post(
         url,
         headers: {'Content-Type': 'application/json'},

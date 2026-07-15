@@ -7,7 +7,8 @@ import 'dart:io';
 import 'package:image_picker/image_picker.dart'; 
 import 'package:socket_io_client/socket_io_client.dart' as IO;
 import 'package:http/http.dart' as http; 
-import 'dart:convert'; 
+import 'dart:convert';
+import 'package:toba_bersih/core/constant.dart';
 
 class DriverMapScreen extends StatefulWidget {
   final String taskId; 
@@ -43,7 +44,7 @@ class _DriverMapScreenState extends State<DriverMapScreen> {
   List<XFile> _buktiFotoList = []; 
 
   IO.Socket? socket;
-  final String ipAddress = '10.107.61.195'; 
+
 
   @override
   void initState() {
@@ -53,7 +54,7 @@ class _DriverMapScreenState extends State<DriverMapScreen> {
   }
 
   void _initSocket() {
-    socket = IO.io('http://$ipAddress:5000', <String, dynamic>{
+    socket = IO.io(ApiConfig.socketUrl, <String, dynamic>{
       'transports': ['websocket'],
       'autoConnect': false,
     });
@@ -167,7 +168,7 @@ class _DriverMapScreenState extends State<DriverMapScreen> {
         ),
       );
 
-      var uri = Uri.parse('http://$ipAddress:5000/api/penugasan/${widget.taskId}/status');
+      var uri = Uri.parse(ApiConfig.penugasanStatus(widget.taskId.toString()));
       var request = http.MultipartRequest('PATCH', uri);
 
       request.fields['status'] = 'SELESAI';

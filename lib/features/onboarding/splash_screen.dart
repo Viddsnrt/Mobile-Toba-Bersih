@@ -69,7 +69,7 @@ class _SplashScreenState extends State<SplashScreen> {
       backgroundColor: const Color(0xFF10C65C),
       body: Center(
         child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisAlignment: MainAxisAlignment.center,  
           children: [
             const Spacer(),
             

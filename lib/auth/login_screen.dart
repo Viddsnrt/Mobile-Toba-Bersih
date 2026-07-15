@@ -7,6 +7,8 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 
 import 'package:toba_bersih/main.dart';
 import 'package:toba_bersih/auth/register_screen.dart';
+import 'package:toba_bersih/core/constant.dart';
+import 'package:toba_bersih/core/api_client.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -24,8 +26,6 @@ class _LoginScreenState extends State<LoginScreen> {
 
   bool _isLoading = false;
   bool _isPasswordVisible = false;
-
-  final String ipAddress = '10.107.61.195';
 
   Future<void> _login() async {
     // 🔥 2. Cek apakah semua input form valid sebelum hit API
@@ -47,7 +47,7 @@ class _LoginScreenState extends State<LoginScreen> {
     }
 
     try {
-      var url = Uri.parse('http://$ipAddress:5000/api/auth/login');
+      var url = Uri.parse(ApiConfig.login);
 
       var response = await http.post(
         url,
@@ -88,7 +88,11 @@ class _LoginScreenState extends State<LoginScreen> {
 
         await prefs.setString(
           'user_name',
-          data['data']?['fullName'] ?? data['user']?['fullName'] ?? "Pengguna",
+          data['data']?['fullName'] ??
+              data['user']?['fullName'] ??
+              data['data']?['name'] ??
+              data['user']?['name'] ??
+              "Pengguna",
         );
         await prefs.setString(
           'user_email',
@@ -103,34 +107,36 @@ class _LoginScreenState extends State<LoginScreen> {
         await prefs.setString('userId', userId);
         await prefs.setString('user_role', role);
 
-        // 2. Menerapkan Enkripsi Sederhana (Base64) untuk Token Login
-        // Menggabungkan beberapa data menjadi 1 string raw, lalu dienkripsi
-        String rawToken =
-            "${_emailController.text}-$userId-${DateTime.now().toIso8601String()}";
-        String encryptedToken = base64Encode(utf8.encode(rawToken));
-        await prefs.setString(
-          'auth_token',
-          encryptedToken,
-        ); // Simpan versi tersandi
+        // 🔥 Simpan token JWT ASLI dari backend (dipakai untuk Authorization
+        // header di endpoint yang butuh auth, mis. /api/driver/*).
+        // Ini SATU-SATUNYA tempat token disimpan — jangan ada kode lain
+        // yang menimpa key 'auth_token' dengan nilai lain.
+        final String? token = data['token'] ?? data['data']?['token'];
+        if (token != null && token.isNotEmpty) {
+          await ApiClient.saveToken(token);
+        }
 
-        debugPrint("🔐 Token Asli: $rawToken");
-        debugPrint("🔐 Token Terenkripsi: $encryptedToken");
-        // ==========================================================
+        debugPrint("===== DATA DISIMPAN =====");
+        debugPrint("Role : $role");
+        debugPrint("UserId : $userId");
+        debugPrint("=========================");
 
         if (mounted) {
           if (role == 'WARGA' || role == 'MASYARAKAT') {
             _showSuccessSnackBar('Login sukses sebagai Masyarakat');
-            Navigator.pushReplacement(
+            Navigator.pushAndRemoveUntil(
               context,
               MaterialPageRoute(builder: (context) => const MainScreen()),
+              (route) => false,
             );
           } else if (role == 'OPERATOR' || role == 'SUPIR') {
             _showSuccessSnackBar('Login sukses sebagai Supir');
-            Navigator.pushReplacement(
+            Navigator.pushAndRemoveUntil(
               context,
               MaterialPageRoute(
                 builder: (context) => OperatorHomeScreen(driverId: userId),
               ),
+              (route) => false,
             );
           } else {
             _showErrorSnackBar('Role tidak dikenali: "$role".');

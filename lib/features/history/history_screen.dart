@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart'; // 🔥 IMPORT INI 
 
 // Pastikan file ini ada di folder yang sama
 import 'report_detail_screen.dart';
+import 'package:toba_bersih/core/constant.dart';
 
 class HistoryScreen extends StatefulWidget {
   const HistoryScreen({super.key});
@@ -20,7 +21,6 @@ class _HistoryScreenState extends State<HistoryScreen> {
   bool _isLoading = true;
 
   IO.Socket? socket;
-  final String ipAddress = '10.107.61.195';
 
   @override
   void initState() {
@@ -30,7 +30,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
   }
 
   void _initSocket() {
-    socket = IO.io('http://$ipAddress:5000', <String, dynamic>{
+    socket = IO.io(ApiConfig.socketUrl, <String, dynamic>{
       'transports': ['websocket'],
       'autoConnect': false,
     });
@@ -77,7 +77,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
       // 🔥 2. GUNAKAN ID TERSEBUT DI URL API
       final response = await http.get(
-        Uri.parse('http://$ipAddress:5000/api/laporan/user/$userId'),
+        Uri.parse(ApiConfig.laporanByUser(userId)),
       );
 
       if (response.statusCode == 200) {

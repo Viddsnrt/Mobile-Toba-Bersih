@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'package:toba_bersih/auth/login_screen.dart'; 
 import 'package:toba_bersih/features/profile/privacy_policy_screen.dart'; 
 import 'package:toba_bersih/features/profile/help_center_screen.dart';
+import 'package:toba_bersih/core/constant.dart';
 
 class OperatorProfileTab extends StatefulWidget {
   final String driverId;
@@ -18,7 +19,6 @@ class OperatorProfileTab extends StatefulWidget {
 class _OperatorProfileTabState extends State<OperatorProfileTab> {
   String _driverName = "Supir Toba";
   List<dynamic> _tasks = []; 
-  final String ipAddress = '10.107.61.195'; // Ganti jika IP berubah
 
   @override
   void initState() {
@@ -35,7 +35,7 @@ class _OperatorProfileTabState extends State<OperatorProfileTab> {
   Future<void> _fetchTaskStats() async {
     try {
       // 🔥 PERBAIKAN: Arahkan URL ke endpoint penugasan dengan query driverId
-      final response = await http.get(Uri.parse('http://$ipAddress:5000/api/penugasan?driverId=${widget.driverId}'));
+      final response = await http.get(Uri.parse(ApiConfig.penugasanByDriver(widget.driverId)));
       
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);

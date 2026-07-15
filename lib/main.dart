@@ -15,6 +15,7 @@ import 'package:toba_bersih/features/history/history_screen.dart';
 import 'package:toba_bersih/features/profile/profile_screen.dart';
 import 'package:toba_bersih/features/onboarding/splash_screen.dart';
 import 'package:toba_bersih/features/report/live_tracking_screen.dart';
+import 'package:toba_bersih/core/constant.dart';
 
 // ==========================================
 // 🔥 1. STATE MANAGEMENT PROFESIONAL (PROVIDER)
@@ -38,8 +39,6 @@ class DashboardProvider extends ChangeNotifier {
   bool get isLoading => _isLoading;
   String get userAddress => _userAddress; // Getter alamat
   String get userName => _userName;       // Getter nama
-
-  final String ipAddress = '10.107.61.195';
 
   Future<void> fetchDashboardData() async {
     _isLoading = true;
@@ -65,7 +64,7 @@ class DashboardProvider extends ChangeNotifier {
       if (savedUserId == null) return;
 
       final response = await http.get(
-        Uri.parse('http://$ipAddress:5000/api/laporan/user/$savedUserId'),
+        Uri.parse(ApiConfig.laporanByUser(savedUserId)),
       );
 
       if (response.statusCode == 200) {
@@ -92,7 +91,6 @@ class NotificationProvider extends ChangeNotifier {
 
   List<dynamic> get notifications => _notifications;
   bool get isLoading => _isLoading;
-  final String ipAddress = ' 10.215.41.195';
 
   Future<void> fetchNotifications() async {
     _isLoading = true;
@@ -105,9 +103,7 @@ class NotificationProvider extends ChangeNotifier {
       if (userId == null) return;
 
       final response = await http.get(
-        Uri.parse(
-          'http://$ipAddress:5000/api/penugasan/notifikasi/user/$userId',
-        ),
+        Uri.parse(ApiConfig.notifikasiUser(userId)),
       );
 
       if (response.statusCode == 200) {

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
+import 'package:toba_bersih/core/constant.dart';
 
 class EditProfileScreen extends StatefulWidget {
   const EditProfileScreen({super.key});
@@ -23,7 +24,6 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   String? _selectedWilayahId;
   bool _isLoadingWilayah = true;
   
-  final String ipAddress = '10.215.41.195'; // Pastikan IP ini sesuai dengan IP laptop/backend
 
   @override
   void initState() {
@@ -34,7 +34,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   // 🔥 Mengambil daftar wilayah dari Backend
   Future<void> _fetchWilayah() async {
     try {
-      var url = Uri.parse('http://$ipAddress:5000/api/wilayah/public');
+      var url = Uri.parse(ApiConfig.wilayahPublic);
       var response = await http.get(url);
 
       if (response.statusCode == 200) {
@@ -87,7 +87,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       String? userId = prefs.getString('userId');
 
       // 🔥 Tembak API Update Profil ke Backend
-      var url = Uri.parse('http://$ipAddress:5000/api/auth/update-profile');
+      var url = Uri.parse(ApiConfig.updateProfile);
       var response = await http.put(
         url,
         headers: {'Content-Type': 'application/json'},

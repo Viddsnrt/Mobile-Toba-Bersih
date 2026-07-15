@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'success_screen.dart';
+import 'package:toba_bersih/core/constant.dart';
 
 class ReportScreen extends StatefulWidget {
   const ReportScreen({super.key});
@@ -32,7 +33,7 @@ class _ReportScreenState extends State<ReportScreen>
 
   bool _isSubmitting = false;
 
-  final String ipAddress = '10.107.61.195';
+
 
   @override
   void initState() {
@@ -240,7 +241,7 @@ class _ReportScreenState extends State<ReportScreen>
     });
 
     try {
-      var uri = Uri.parse('http://$ipAddress:5000/api/laporan/create');
+      var uri = Uri.parse(ApiConfig.laporanCreate);
       var request = http.MultipartRequest('POST', uri);
 
       request.fields['description'] =

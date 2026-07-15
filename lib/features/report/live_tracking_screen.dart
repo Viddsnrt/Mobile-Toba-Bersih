@@ -3,6 +3,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 // 🔥 IMPORT SOCKET.IO UNTUK MENERIMA LOKASI REAL-TIME
 import 'package:socket_io_client/socket_io_client.dart' as IO;
+import 'package:toba_bersih/core/constant.dart';
 
 class LiveTrackingScreen extends StatefulWidget {
   final double truckLat;
@@ -25,7 +26,6 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
   final MapController _mapController = MapController();
 
   IO.Socket? socket;
-  final String ipAddress = '10.107.61.195'; // Sesuaikan dengan IP Servermu
 
   @override
   void initState() {
@@ -37,7 +37,7 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
 
   // 📡 FUNGSI UNTUK MENDENGARKAN PERGERAKAN SUPIR
   void _initSocket() {
-    socket = IO.io('http://$ipAddress:5000', <String, dynamic>{
+    socket = IO.io(ApiConfig.socketUrl, <String, dynamic>{
       'transports': ['websocket'],
       'autoConnect': false,
     });

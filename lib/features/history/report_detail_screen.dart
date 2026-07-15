@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:socket_io_client/socket_io_client.dart' as IO;
+import 'package:toba_bersih/core/constant.dart';
 
 class ReportDetailScreen extends StatefulWidget {
   final Map<String, dynamic> reportData;
@@ -16,7 +17,7 @@ class _ReportDetailScreenState extends State<ReportDetailScreen> {
 
   IO.Socket? socket;
   // 🔥 PENTING: Pastikan IP Address ini sama dengan yang ada di HistoryScreen!
-  final String ipAddress = '10.107.61.195';
+
 
   @override
   void initState() {
@@ -27,7 +28,7 @@ class _ReportDetailScreenState extends State<ReportDetailScreen> {
   }
 
   void _initSocket() {
-    socket = IO.io('http://$ipAddress:5000', <String, dynamic>{
+    socket = IO.io(ApiConfig.socketUrl, <String, dynamic>{
       'transports': ['websocket'],
       'autoConnect': false,
     });
