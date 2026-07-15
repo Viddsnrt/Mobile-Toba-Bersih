@@ -9,12 +9,21 @@ class LiveTrackingScreen extends StatefulWidget {
   final double truckLat;
   final double truckLng;
   final String truckName;
+  final String? statusText;
+  // 🔥 ID truk yang sedang dilacak. Dipakai untuk menyaring event
+  // Socket.IO 'truck_location_update' — server menyiarkan event ini
+  // untuk SEMUA truk, jadi tanpa filter ini, posisi truk lain bisa
+  // "menimpa" marker truk yang sedang dilihat warga (terjadi kalau
+  // ada lebih dari 1 truk bertugas hari ini).
+  final String? truckId;
 
   const LiveTrackingScreen({
     super.key,
     required this.truckLat,
     required this.truckLng,
     required this.truckName,
+    this.statusText,
+    this.truckId,
   });
 
   @override
@@ -46,7 +55,18 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
 
     // Pastikan event ini sama dengan yang dipancarkan oleh Node.js kamu
     socket!.on('truck_location_update', (data) {
-      if (mounted && data != null) {
+      if (!mounted || data == null) return;
+
+      // 🔥 Server menyiarkan event ini untuk SEMUA truk yang sedang
+      // aktif, jadi kalau kita tahu truckId yang sedang dilacak,
+      // abaikan update yang bukan untuk truk ini.
+      if (widget.truckId != null &&
+          data['truckId'] != null &&
+          data['truckId'].toString() != widget.truckId) {
+        return;
+      }
+
+      if (mounted) {
         setState(() {
           // Update titik koordinat truk dengan data terbaru dari server
           _currentTruckPos = LatLng(
@@ -180,7 +200,8 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
                               ),
                             ),
                             const SizedBox(height: 4),
-                            // Indikator animasi berkedip (opsional, memberikan kesan live)
+                            // Info status/progress asli dari backend (jarak/rute/
+                            // titik selesai), bukan lagi teks statis hardcode.
                             Row(
                               children: [
                                 const Icon(
@@ -189,12 +210,16 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
                                   color: Colors.blue,
                                 ),
                                 const SizedBox(width: 4),
-                                Text(
-                                  'Live GPS Aktif',
-                                  style: TextStyle(
-                                    color: Colors.blue.shade700,
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w800,
+                                Expanded(
+                                  child: Text(
+                                    widget.statusText ?? 'Live GPS Aktif',
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: Colors.blue.shade700,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800,
+                                    ),
                                   ),
                                 ),
                               ],

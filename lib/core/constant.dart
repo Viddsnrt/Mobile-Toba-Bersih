@@ -57,4 +57,7 @@ class ApiConfig {
       '$apiUrl/tracking/selesaikan-waypoint';
   static String progressWaypoint(String truckId) =>
       '$apiUrl/tracking/progress/$truckId';
+
+  // ── Pelanggan/Warga lihat truk yang bertugas di wilayahnya hari ini ──
+  static const String wilayahSaya = '$apiUrl/tracking/wilayah-saya';
 }

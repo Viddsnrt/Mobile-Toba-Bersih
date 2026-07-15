@@ -16,6 +16,7 @@ import 'package:toba_bersih/features/profile/profile_screen.dart';
 import 'package:toba_bersih/features/onboarding/splash_screen.dart';
 import 'package:toba_bersih/features/report/live_tracking_screen.dart';
 import 'package:toba_bersih/core/constant.dart';
+import 'package:toba_bersih/core/api_client.dart';
 
 // ==========================================
 // 🔥 1. STATE MANAGEMENT PROFESIONAL (PROVIDER)
@@ -500,16 +501,7 @@ class TrackingWidget extends StatelessWidget {
           SizedBox(
             width: double.infinity,
             child: ElevatedButton.icon(
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => LiveTrackingScreen(
-                    truckLat: 2.3333, // Sementara dummy sampai API Get Truck Location selesai
-                    truckLng: 99.0667,
-                    truckName: 'Truk DLH Wilayah ${provider.userAddress}', // Nama truk dinamis
-                  ),
-                ),
-              ),
+              onPressed: () => _lacakTrukBertugas(context),
               icon: const Icon(Icons.map_rounded),
               label: const Text('Lacak Truk Bertugas', style: TextStyle(fontWeight: FontWeight.bold)),
               style: ElevatedButton.styleFrom(
@@ -522,6 +514,173 @@ class TrackingWidget extends StatelessWidget {
               ),
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  // 🔥 Panggil GET /api/tracking/wilayah-saya — backend sekarang
+  // mengembalikan SEMUA truk yang punya RouteTemplate aktif HARI INI
+  // (array), apapun wilayahnya. Sebelumnya endpoint ini hanya mencari
+  // 1 truk yang cocok dengan wilayah (locationId) warga via data
+  // Pelanggan — tapi banyak akun warga belum punya data Pelanggan
+  // lengkap, jadi selalu gagal dengan pesan "data pelanggan tidak
+  // ditemukan". Sambil data wilayah warga belum rapi, kita tampilkan
+  // semua truk yang bertugas dulu supaya fiturnya tetap berguna.
+  Future<void> _lacakTrukBertugas(BuildContext context) async {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const Center(child: CircularProgressIndicator(color: Color(0xFF2D7B3F))),
+    );
+
+    try {
+      final headers = await ApiClient.authHeaders();
+      final res = await http.get(Uri.parse(ApiConfig.wilayahSaya), headers: headers);
+      final data = jsonDecode(res.body);
+
+      if (!context.mounted) return;
+      Navigator.pop(context); // tutup loading
+
+      if (res.statusCode == 200 && data['success'] == true) {
+        final List<dynamic> trukList = data['data'] ?? [];
+
+        if (trukList.isEmpty) {
+          _showInfoDialog(
+            context,
+            'Belum Ada Armada Bertugas',
+            'Belum ada armada yang dijadwalkan bertugas hari ini.',
+          );
+          return;
+        }
+
+        if (trukList.length == 1) {
+          // Cuma 1 truk bertugas hari ini → langsung buka peta, tidak
+          // perlu repot pilih dulu.
+          _bukaLiveTracking(context, trukList.first);
+        } else {
+          _pilihTrukBertugas(context, trukList);
+        }
+      } else if (res.statusCode == 404) {
+        _showInfoDialog(
+          context,
+          'Belum Ada Armada Bertugas',
+          data['message'] ?? 'Belum ada armada yang dijadwalkan bertugas hari ini.',
+        );
+      } else {
+        _showInfoDialog(context, 'Gagal Memuat Data', data['message'] ?? 'Terjadi kesalahan pada server.');
+      }
+    } catch (e) {
+      if (context.mounted) {
+        Navigator.pop(context); // tutup loading kalau masih terbuka
+        _showInfoDialog(context, 'Gagal Terhubung', 'Periksa koneksi internet Anda dan coba lagi.');
+      }
+    }
+  }
+
+  // 🔥 Beberapa truk bertugas hari ini → biarkan warga pilih salah
+  // satu dulu lewat bottom sheet, baru buka peta live tracking-nya.
+  void _pilihTrukBertugas(BuildContext context, List<dynamic> trukList) {
+    showModalBottomSheet(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetContext) {
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(20, 20, 20, 8),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'Pilih Truk Bertugas Hari Ini',
+                    style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16),
+                  ),
+                ),
+              ),
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: trukList.length,
+                  separatorBuilder: (_, __) => const Divider(height: 1),
+                  itemBuilder: (_, i) {
+                    final d = trukList[i];
+                    final progress = d['progress'] ?? {};
+                    final int total = progress['total'] ?? 0;
+                    final String subtitle = total > 0
+                        ? '${progress['selesai']}/$total titik selesai'
+                        : 'Supir: ${d['supir'] ?? '-'}';
+                    return ListTile(
+                      leading: const Icon(Icons.local_shipping_rounded, color: Color(0xFF2D7B3F)),
+                      title: Text(
+                        '${d['armada'] ?? '-'} • ${d['wilayah'] ?? '-'}',
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      subtitle: Text(subtitle),
+                      onTap: () {
+                        Navigator.pop(sheetContext);
+                        _bukaLiveTracking(context, d);
+                      },
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  // 🔥 Buka LiveTrackingScreen untuk satu objek truk dari response API.
+  void _bukaLiveTracking(BuildContext context, Map<String, dynamic> d) {
+    final lokasi = d['lokasiSaatIni'] ?? {};
+
+    double? lat = lokasi['lat'] != null ? double.tryParse(lokasi['lat'].toString()) : null;
+    double? lng = lokasi['lng'] != null ? double.tryParse(lokasi['lng'].toString()) : null;
+    bool posisiBelumAda = lat == null || lng == null;
+
+    // Truk belum pernah mengirim ping GPS hari ini (mis. supir belum
+    // "Mulai Kerja") → fallback ke titik tengah wilayah biar peta tidak
+    // kosong, dan beri tahu pengguna lewat status text di bawah.
+    lat ??= 2.3333;
+    lng ??= 99.0667;
+
+    final progress = d['progress'] ?? {};
+    final int total = progress['total'] ?? 0;
+    final String progressText = total > 0
+        ? '${progress['selesai']}/$total titik selesai'
+            '${progress['sedangMenuju'] != null ? " • Menuju: ${progress['sedangMenuju']}" : ""}'
+        : 'Rute: ${d['rute'] ?? '-'}';
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => LiveTrackingScreen(
+          truckId: d['truckId']?.toString(),
+          truckLat: lat!,
+          truckLng: lng!,
+          truckName: 'Truk ${d['armada'] ?? '-'} • ${d['supir'] ?? '-'} (${d['wilayah'] ?? '-'})',
+          statusText: posisiBelumAda
+              ? 'Truk belum mengirim posisi GPS hari ini'
+              : progressText,
+        ),
+      ),
+    );
+  }
+
+  void _showInfoDialog(BuildContext context, String title, String message) {
+    showDialog(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w900)),
+        content: Text(message),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Tutup')),
         ],
       ),
     );
