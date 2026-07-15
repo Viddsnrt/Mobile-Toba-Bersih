@@ -158,6 +158,15 @@ class _OperatorDashboardTabState extends State<OperatorDashboardTab> {
       displayedTasks = activeTasks;
     }
 
+    debugPrint(
+      '[DASHBOARD DEBUG] filter=$_selectedFilter | total=${_tasks.length} '
+      'aktif=${activeTasks.length} aduan=${aduanTasks.length} '
+      'harianTasks(old)=${harianTasks.length} '
+      'hasRouteToday=$_hasRouteToday rutin=$_rutinSelesai/$_rutinTotal '
+      'displayedTasks=${displayedTasks.length} '
+      'types=${_tasks.map((t) => t['type']).toList()}',
+    );
+
     return RefreshIndicator(
       onRefresh: () async {
         await _getCurrentLocation();
@@ -345,7 +354,8 @@ class _OperatorDashboardTabState extends State<OperatorDashboardTab> {
                     child: _buildFilterButton(
                       label: 'Tugas Harian',
                       value: 'HARIAN',
-                      count: _hasRouteToday ? (_rutinTotal - _rutinSelesai) : 0,
+                      count: harianTasks.length +
+                          (_hasRouteToday ? (_rutinTotal - _rutinSelesai) : 0),
                       color: Colors.indigo.shade600,
                       icon: Icons.route_rounded,
                     ),
@@ -354,19 +364,24 @@ class _OperatorDashboardTabState extends State<OperatorDashboardTab> {
               ),
             ),
             const SizedBox(height: 16),
-            if (_selectedFilter == 'HARIAN')
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: _buildRouteCard(),
-              )
-            else ...[
-              if (_selectedFilter == 'SEMUA' && (_isLoadingRoute || _hasRouteToday))
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-                  child: _buildRouteCard(),
-                ),
-              _isLoading
-                  ? Padding(
+            Builder(builder: (context) {
+              final bool showRouteCard =
+                  _selectedFilter != 'ADUAN' && (_isLoadingRoute || _hasRouteToday);
+
+              // Jangan tampilkan pesan "kosong" kalau kartu rute di atas sudah
+              // menunjukkan data asli — itu akan terlihat kontradiktif.
+              final bool showEmptyState =
+                  !_isLoading && displayedTasks.isEmpty && !showRouteCard;
+
+              return Column(
+                children: [
+                  if (showRouteCard)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+                      child: _buildRouteCard(),
+                    ),
+                  if (_isLoading)
+                    Padding(
                       padding: const EdgeInsets.all(40),
                       child: Center(
                         child: CircularProgressIndicator(
@@ -374,9 +389,10 @@ class _OperatorDashboardTabState extends State<OperatorDashboardTab> {
                         ),
                       ),
                     )
-                  : displayedTasks.isEmpty
-                  ? _buildEmptyState()
-                  : ListView.builder(
+                  else if (showEmptyState)
+                    _buildEmptyState()
+                  else if (displayedTasks.isNotEmpty)
+                    ListView.builder(
                       shrinkWrap: true,
                       physics: const NeverScrollableScrollPhysics(),
                       padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -384,7 +400,9 @@ class _OperatorDashboardTabState extends State<OperatorDashboardTab> {
                       itemBuilder: (context, index) =>
                           _buildTaskCard(displayedTasks[index]),
                     ),
-            ],
+                ],
+              );
+            }),
             const SizedBox(height: 40),
           ],
         ),
@@ -404,7 +422,15 @@ class _OperatorDashboardTabState extends State<OperatorDashboardTab> {
 
     return InkWell(
       borderRadius: BorderRadius.circular(14),
-      onTap: () => setState(() => _selectedFilter = value),
+      onTap: () {
+        setState(() => _selectedFilter = value);
+        // Refresh data rute setiap kali tab diganti, supaya tidak ada
+        // kemungkinan data "nyangkut" dari state lama (mis. karena
+        // hot-reload, atau rute baru dibuat admin setelah halaman dibuka).
+        if (value == 'HARIAN' || value == 'SEMUA') {
+          _fetchRouteProgress();
+        }
+      },
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
         padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
