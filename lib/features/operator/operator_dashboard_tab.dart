@@ -5,7 +5,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:geolocator/geolocator.dart';
 
 import 'driver_map_screen.dart'; // Sesuaikan import Peta Supir kamu
-import 'daily_route_screen.dart'; // Layar rute harian (RouteTemplate/RouteWaypoint)
 import 'package:toba_bersih/core/constant.dart';
 import 'package:toba_bersih/core/api_client.dart';
 
@@ -22,17 +21,13 @@ class _OperatorDashboardTabState extends State<OperatorDashboardTab> {
   bool _isLoading = true;
   String _driverName = "Supir Toba";
 
-  // 🔥 Filter jenis tugas yang sedang dipilih: SEMUA, ADUAN, atau HARIAN
-  String _selectedFilter = 'SEMUA';
+  // 🔥 FILTER UTAMA: Kategori Tugas (SEMUA, ADUAN, RUTIN)
+  String _primaryFilter = 'SEMUA';
+  
+  // 🔥 FILTER KEDUA: Status Tugas (BELUM_SELESAI, SELESAI)
+  String _secondaryFilter = 'BELUM_SELESAI';
 
   Position? _currentPosition;
-
-  // 🔥 Progress rute harian (RouteTemplate/RouteWaypoint) — dipakai untuk
-  // badge angka & kartu ringkasan di tab filter "Tugas Harian".
-  bool _isLoadingRoute = true;
-  bool _hasRouteToday = false;
-  int _rutinTotal = 0;
-  int _rutinSelesai = 0;
 
   @override
   void initState() {
@@ -40,45 +35,6 @@ class _OperatorDashboardTabState extends State<OperatorDashboardTab> {
     _loadDriverName();
     _fetchMyTasks();
     _getCurrentLocation();
-    _fetchRouteProgress();
-  }
-
-  Future<void> _fetchRouteProgress() async {
-    if (mounted) setState(() => _isLoadingRoute = true);
-    try {
-      final headers = await ApiClient.authHeaders();
-
-      final truckRes = await http.get(Uri.parse(ApiConfig.truckSaya), headers: headers);
-      final truckData = jsonDecode(truckRes.body);
-
-      if (truckRes.statusCode == 200 && truckData['success'] == true) {
-        final truckId = truckData['data']['id'].toString();
-
-        final progressRes = await http.get(
-          Uri.parse(ApiConfig.progressWaypoint(truckId)),
-          headers: headers,
-        );
-        final progressData = jsonDecode(progressRes.body);
-
-        if (progressRes.statusCode == 200 && progressData['success'] == true) {
-          final progress = progressData['data']['progress'];
-          if (mounted) {
-            setState(() {
-              _hasRouteToday = true;
-              _rutinTotal = progress['total'] ?? 0;
-              _rutinSelesai = progress['selesai'] ?? 0;
-            });
-          }
-          return;
-        }
-      }
-      if (mounted) setState(() => _hasRouteToday = false);
-    } catch (e) {
-      debugPrint("Error fetching route progress: $e");
-      if (mounted) setState(() => _hasRouteToday = false);
-    } finally {
-      if (mounted) setState(() => _isLoadingRoute = false);
-    }
   }
 
   Future<void> _getCurrentLocation() async {
@@ -106,23 +62,24 @@ class _OperatorDashboardTabState extends State<OperatorDashboardTab> {
       targetLat,
       targetLng,
     );
-    if (distanceInMeters > 1000)
+    if (distanceInMeters > 1000) {
       return "${(distanceInMeters / 1000).toStringAsFixed(1)} km dari Anda";
+    }
     return "${distanceInMeters.toStringAsFixed(0)} meter dari Anda";
   }
 
   Future<void> _loadDriverName() async {
     final prefs = await SharedPreferences.getInstance();
-    if (mounted)
+    if (mounted) {
       setState(
         () => _driverName = prefs.getString('user_name') ?? "Supir Toba",
       );
+    }
   }
 
   Future<void> _fetchMyTasks() async {
     setState(() => _isLoading = true);
     try {
-      // 🔥 PERBAIKAN: Ubah endpoint menjadi /api/penugasan?driverId=...
       final response = await http.get(
         Uri.parse(ApiConfig.penugasanByDriver(widget.driverId)),
       );
@@ -139,39 +96,35 @@ class _OperatorDashboardTabState extends State<OperatorDashboardTab> {
 
   @override
   Widget build(BuildContext context) {
-    // 🔥 FILTER: HANYA TAMPILKAN TUGAS YANG BELUM SELESAI
-    final activeTasks = _tasks.where((t) => t['status'] != 'SELESAI').toList();
+    // 1. Filter Data Berdasarkan STATUS (Belum Selesai / Selesai)
+    final filteredByStatus = _tasks.where((t) {
+      if (_secondaryFilter == 'BELUM_SELESAI') {
+        return t['status'] != 'SELESAI';
+      } else {
+        return t['status'] == 'SELESAI';
+      }
+    }).toList();
 
-    // 🔥 Pisahkan berdasarkan jenis tugas untuk hitung badge angka
-    final aduanTasks = activeTasks.where((t) => t['type'] == 'ADUAN').toList();
-    final harianTasks = activeTasks
-        .where((t) => t['type'] != 'ADUAN')
-        .toList();
+    // 2. Hitung jumlah untuk badge di Filter Utama 
+    // (Angka badge berubah sesuai status selesai/belum selesai)
+    final int countSemua = filteredByStatus.length;
+    final int countAduan = filteredByStatus.where((t) => t['type'] == 'ADUAN').length;
+    final int countRutin = filteredByStatus.where((t) => t['type'] != 'ADUAN').length;
 
-    // 🔥 Terapkan filter tombol yang sedang dipilih ke list yang ditampilkan
-    final List<dynamic> displayedTasks;
-    if (_selectedFilter == 'ADUAN') {
-      displayedTasks = aduanTasks;
-    } else if (_selectedFilter == 'HARIAN') {
-      displayedTasks = harianTasks;
-    } else {
-      displayedTasks = activeTasks;
-    }
+    // 3. Filter Data Berdasarkan KATEGORI (Semua / Aduan / Rutin)
+    final List<dynamic> displayedTasks = filteredByStatus.where((t) {
+      if (_primaryFilter == 'ADUAN') return t['type'] == 'ADUAN';
+      if (_primaryFilter == 'RUTIN') return t['type'] != 'ADUAN';
+      return true; // SEMUA
+    }).toList();
 
-    debugPrint(
-      '[DASHBOARD DEBUG] filter=$_selectedFilter | total=${_tasks.length} '
-      'aktif=${activeTasks.length} aduan=${aduanTasks.length} '
-      'harianTasks(old)=${harianTasks.length} '
-      'hasRouteToday=$_hasRouteToday rutin=$_rutinSelesai/$_rutinTotal '
-      'displayedTasks=${displayedTasks.length} '
-      'types=${_tasks.map((t) => t['type']).toList()}',
-    );
+    // Hitung total tugas aktif yang belum selesai untuk ditampilkan di kartu atas
+    final int totalActiveTasks = _tasks.where((t) => t['status'] != 'SELESAI').length;
 
     return RefreshIndicator(
       onRefresh: () async {
         await _getCurrentLocation();
         await _fetchMyTasks();
-        await _fetchRouteProgress();
       },
       color: Colors.green.shade700,
       child: SingleChildScrollView(
@@ -181,6 +134,7 @@ class _OperatorDashboardTabState extends State<OperatorDashboardTab> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // HEADER & PROFIL
             Container(
               width: double.infinity,
               padding: const EdgeInsets.fromLTRB(24, 60, 24, 40),
@@ -242,6 +196,7 @@ class _OperatorDashboardTabState extends State<OperatorDashboardTab> {
                     ],
                   ),
                   const SizedBox(height: 32),
+                  // KARTU TUGAS AKTIF SAAT INI
                   Container(
                     padding: const EdgeInsets.all(20),
                     decoration: BoxDecoration(
@@ -275,7 +230,7 @@ class _OperatorDashboardTabState extends State<OperatorDashboardTab> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Tugas Aktif Saat Ini',
+                                'Tugas Aktif (Belum Selesai)',
                                 style: TextStyle(
                                   color: Colors.grey.shade500,
                                   fontSize: 12,
@@ -288,7 +243,7 @@ class _OperatorDashboardTabState extends State<OperatorDashboardTab> {
                                 textBaseline: TextBaseline.alphabetic,
                                 children: [
                                   Text(
-                                    '${activeTasks.length}',
+                                    '$totalActiveTasks',
                                     style: TextStyle(
                                       color: Colors.green.shade800,
                                       fontSize: 32,
@@ -315,6 +270,7 @@ class _OperatorDashboardTabState extends State<OperatorDashboardTab> {
                 ],
               ),
             ),
+            
             const Padding(
               padding: EdgeInsets.fromLTRB(24, 32, 24, 16),
               child: Text(
@@ -326,36 +282,37 @@ class _OperatorDashboardTabState extends State<OperatorDashboardTab> {
                 ),
               ),
             ),
+            
+            // 🔥 FILTER UTAMA (KATEGORI TUGAS)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
               child: Row(
                 children: [
                   Expanded(
-                    child: _buildFilterButton(
+                    child: _buildPrimaryFilterButton(
                       label: 'Semua',
                       value: 'SEMUA',
-                      count: activeTasks.length,
+                      count: countSemua,
                       color: Colors.green.shade700,
                       icon: Icons.list_alt_rounded,
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
-                    child: _buildFilterButton(
-                      label: 'Tugas Aduan',
+                    child: _buildPrimaryFilterButton(
+                      label: 'Aduan',
                       value: 'ADUAN',
-                      count: aduanTasks.length,
+                      count: countAduan,
                       color: Colors.orange.shade700,
                       icon: Icons.warning_rounded,
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
-                    child: _buildFilterButton(
-                      label: 'Tugas Harian',
-                      value: 'HARIAN',
-                      count: harianTasks.length +
-                          (_hasRouteToday ? (_rutinTotal - _rutinSelesai) : 0),
+                    child: _buildPrimaryFilterButton(
+                      label: 'Rutin',
+                      value: 'RUTIN',
+                      count: countRutin,
                       color: Colors.indigo.shade600,
                       icon: Icons.route_rounded,
                     ),
@@ -363,23 +320,41 @@ class _OperatorDashboardTabState extends State<OperatorDashboardTab> {
                 ],
               ),
             ),
+            
             const SizedBox(height: 16),
-            Builder(builder: (context) {
-              final bool showRouteCard =
-                  _selectedFilter != 'ADUAN' && (_isLoadingRoute || _hasRouteToday);
+            
+            // 🔥 FILTER KEDUA (STATUS TUGAS)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _buildSecondaryFilterTab(
+                      label: 'Belum Selesai',
+                      value: 'BELUM_SELESAI',
+                      icon: Icons.pending_actions_rounded,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _buildSecondaryFilterTab(
+                      label: 'Selesai',
+                      value: 'SELESAI',
+                      icon: Icons.check_circle_rounded,
+                    ),
+                  ),
+                ],
+              ),
+            ),
 
-              // Jangan tampilkan pesan "kosong" kalau kartu rute di atas sudah
-              // menunjukkan data asli — itu akan terlihat kontradiktif.
-              final bool showEmptyState =
-                  !_isLoading && displayedTasks.isEmpty && !showRouteCard;
+            const SizedBox(height: 20),
+            
+            // 🔥 LIST DAFTAR TUGAS
+            Builder(builder: (context) {
+              final bool showEmptyState = !_isLoading && displayedTasks.isEmpty;
 
               return Column(
                 children: [
-                  if (showRouteCard)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-                      child: _buildRouteCard(),
-                    ),
                   if (_isLoading)
                     Padding(
                       padding: const EdgeInsets.all(40),
@@ -396,7 +371,7 @@ class _OperatorDashboardTabState extends State<OperatorDashboardTab> {
                       shrinkWrap: true,
                       physics: const NeverScrollableScrollPhysics(),
                       padding: const EdgeInsets.symmetric(horizontal: 20),
-                      itemCount: displayedTasks.length, // 🔥 Pakai displayedTasks
+                      itemCount: displayedTasks.length,
                       itemBuilder: (context, index) =>
                           _buildTaskCard(displayedTasks[index]),
                     ),
@@ -410,26 +385,20 @@ class _OperatorDashboardTabState extends State<OperatorDashboardTab> {
     );
   }
 
-  // 🔥 Tombol filter jenis tugas (Semua / Aduan / Harian) dengan badge angka
-  Widget _buildFilterButton({
+  // 🔥 WIDGET TOMBOL FILTER UTAMA (KATEGORI)
+  Widget _buildPrimaryFilterButton({
     required String label,
     required String value,
     required int count,
     required Color color,
     required IconData icon,
   }) {
-    final bool isSelected = _selectedFilter == value;
+    final bool isSelected = _primaryFilter == value;
 
     return InkWell(
       borderRadius: BorderRadius.circular(14),
       onTap: () {
-        setState(() => _selectedFilter = value);
-        // Refresh data rute setiap kali tab diganti, supaya tidak ada
-        // kemungkinan data "nyangkut" dari state lama (mis. karena
-        // hot-reload, atau rute baru dibuat admin setelah halaman dibuka).
-        if (value == 'HARIAN' || value == 'SEMUA') {
-          _fetchRouteProgress();
-        }
+        setState(() => _primaryFilter = value);
       },
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
@@ -462,7 +431,6 @@ class _OperatorDashboardTabState extends State<OperatorDashboardTab> {
                   color: isSelected ? Colors.white : color,
                 ),
                 const SizedBox(width: 6),
-                // 🔥 Badge angka jumlah tugas untuk kategori ini
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 7,
@@ -501,128 +469,48 @@ class _OperatorDashboardTabState extends State<OperatorDashboardTab> {
     );
   }
 
-  // 🔥 Kartu ringkasan Rute Harian (RouteTemplate/RouteWaypoint) — pengganti
-  // daftar tugas per-titik lama yang sebelumnya rusak (type: RUTIN).
-  Widget _buildRouteCard() {
-    if (_isLoadingRoute) {
-      return Padding(
-        padding: const EdgeInsets.all(40),
-        child: Center(child: CircularProgressIndicator(color: Colors.indigo.shade600)),
-      );
-    }
+  // 🔥 WIDGET TOMBOL FILTER KEDUA (STATUS)
+  Widget _buildSecondaryFilterTab({
+    required String label,
+    required String value,
+    required IconData icon,
+  }) {
+    final bool isSelected = _secondaryFilter == value;
+    final Color activeColor = Colors.grey.shade800;
 
-    if (!_hasRouteToday) {
-      return Padding(
-        padding: const EdgeInsets.all(24.0),
-        child: Column(
+    return GestureDetector(
+      onTap: () {
+        setState(() => _secondaryFilter = value);
+      },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        decoration: BoxDecoration(
+          color: isSelected ? activeColor : Colors.grey.shade100,
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(
+            color: isSelected ? activeColor : Colors.grey.shade300,
+          ),
+        ),
+        child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Container(
-              padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(color: Colors.indigo.shade50, shape: BoxShape.circle),
-              child: Icon(Icons.route_rounded, size: 52, color: Colors.indigo.shade300),
+            Icon(
+              icon,
+              size: 16,
+              color: isSelected ? Colors.white : Colors.grey.shade600,
             ),
-            const SizedBox(height: 20),
-            const Text(
-              "Tidak Ada Rute Harian",
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Colors.black87),
-            ),
-            const SizedBox(height: 8),
+            const SizedBox(width: 8),
             Text(
-              "Belum ada jadwal rute harian untuk truk Anda hari ini. Hubungi admin jika ini tidak sesuai.",
-              textAlign: TextAlign.center,
-              style: TextStyle(color: Colors.grey.shade500, height: 1.5, fontSize: 13),
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                color: isSelected ? Colors.white : Colors.grey.shade700,
+              ),
             ),
           ],
         ),
-      );
-    }
-
-    final remaining = _rutinTotal - _rutinSelesai;
-    final isComplete = remaining <= 0;
-
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: Colors.grey.shade200),
-        boxShadow: [
-          BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 15, offset: const Offset(0, 8)),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(color: Colors.indigo.shade50, borderRadius: BorderRadius.circular(16)),
-                child: Icon(Icons.route_rounded, color: Colors.indigo.shade600, size: 26),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Rute Harian',
-                      style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16, color: Colors.black87),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      isComplete ? 'Semua titik selesai! 🎉' : '$_rutinSelesai dari $_rutinTotal titik selesai',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: isComplete ? Colors.green.shade700 : Colors.grey.shade600,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 18),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(10),
-            child: LinearProgressIndicator(
-              value: _rutinTotal > 0 ? _rutinSelesai / _rutinTotal : 0,
-              minHeight: 8,
-              backgroundColor: Colors.grey.shade200,
-              color: isComplete ? Colors.green.shade600 : Colors.indigo.shade600,
-            ),
-          ),
-          const SizedBox(height: 20),
-          SizedBox(
-            width: double.infinity,
-            height: 52,
-            child: ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: isComplete ? Colors.green.shade600 : Colors.indigo.shade600,
-                foregroundColor: Colors.white,
-                elevation: 0,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              ),
-              onPressed: () async {
-                final result = await Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (context) => const DailyRouteScreen()),
-                );
-                await _fetchRouteProgress();
-                if (result == true) _fetchMyTasks();
-              },
-              icon: Icon(isComplete ? Icons.visibility_rounded : Icons.navigation_rounded),
-              label: Text(
-                isComplete
-                    ? 'LIHAT RUTE HARI INI'
-                    : (_rutinSelesai > 0 ? 'LANJUTKAN RUTE' : 'MULAI RUTE HARIAN'),
-                style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13, letterSpacing: 0.5),
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -647,11 +535,9 @@ class _OperatorDashboardTabState extends State<OperatorDashboardTab> {
           ),
           const SizedBox(height: 24),
           Text(
-            _selectedFilter == 'ADUAN'
-                ? "Tidak Ada Tugas Aduan"
-                : _selectedFilter == 'HARIAN'
-                ? "Tidak Ada Tugas Harian"
-                : "Tidak Ada Tugas Aktif",
+            _secondaryFilter == 'BELUM_SELESAI'
+                ? "Semua Tugas Selesai!"
+                : "Belum Ada Tugas Selesai",
             style: const TextStyle(
               fontSize: 20,
               fontWeight: FontWeight.w900,
@@ -660,11 +546,9 @@ class _OperatorDashboardTabState extends State<OperatorDashboardTab> {
           ),
           const SizedBox(height: 8),
           Text(
-            _selectedFilter == 'ADUAN'
-                ? "Belum ada laporan aduan warga yang ditugaskan ke Anda."
-                : _selectedFilter == 'HARIAN'
-                ? "Belum ada jadwal rute harian yang ditugaskan ke Anda."
-                : "Semua tugas hari ini sudah selesai atau admin belum memberikan tugas baru.",
+            _secondaryFilter == 'BELUM_SELESAI'
+                ? "Hebat! Semua tugas pada kategori ini sudah selesai atau admin belum memberikan tugas baru."
+                : "Anda belum menyelesaikan tugas apapun pada kategori ini.",
             textAlign: TextAlign.center,
             style: TextStyle(
               color: Colors.grey.shade500,
@@ -679,9 +563,10 @@ class _OperatorDashboardTabState extends State<OperatorDashboardTab> {
 
   Widget _buildTaskCard(Map<String, dynamic> task) {
     bool isAduan = task['type'] == 'ADUAN';
-    Color themeColor = isAduan
-        ? Colors.orange.shade700
-        : Colors.indigo.shade600;
+    bool isSelesai = task['status'] == 'SELESAI';
+
+    Color themeColor = isAduan ? Colors.orange.shade700 : Colors.indigo.shade600;
+    
     String timeStr = "Waktu tidak diketahui";
     if (task['scheduledAt'] != null) {
       DateTime dt = DateTime.parse(task['scheduledAt']).toLocal();
@@ -692,8 +577,12 @@ class _OperatorDashboardTabState extends State<OperatorDashboardTab> {
     Color statusColor = Colors.grey;
     String statusStr = task['status'] ?? 'DITUGASKAN';
     if (statusStr == 'DITUGASKAN') statusColor = Colors.blue.shade600;
-    if (statusStr == 'BEKERJA' || statusStr == 'DALAM_PERJALANAN')
+    if (statusStr == 'BEKERJA' || statusStr == 'DALAM_PERJALANAN') {
       statusColor = Colors.amber.shade700;
+    }
+    if (isSelesai) {
+      statusColor = Colors.green.shade600;
+    }
 
     double lat = task['latitude'] != null
         ? double.tryParse(task['latitude'].toString()) ?? 2.3333
@@ -903,40 +792,43 @@ class _OperatorDashboardTabState extends State<OperatorDashboardTab> {
               height: 54,
               child: ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: themeColor,
+                  backgroundColor: isSelesai ? Colors.grey.shade300 : themeColor,
                   elevation: 0,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(16),
                   ),
                 ),
-                onPressed: () async {
-                  // 🔥 TUNGGU HASIL KEMBALIAN DARI PETA
-                  final result = await Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => DriverMapScreen(
-                        taskId: task['id']
-                            .toString(), // 🔥 WAJIB KIRIM ID TUGAS KE PETA
-                        destinationLat: lat,
-                        destinationLng: lng,
-                        destinationName: task['location'] ?? 'Lokasi Tujuan',
-                        taskType: task['type'] ?? 'RUTE',
-                      ),
-                    ),
-                  );
+                onPressed: isSelesai
+                    ? null 
+                    : () async {
+                        final result = await Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) => DriverMapScreen(
+                              taskId: task['id'].toString(),
+                              destinationLat: lat,
+                              destinationLng: lng,
+                              destinationName:
+                                  task['location'] ?? 'Lokasi Tujuan',
+                              taskType: task['type'] ?? 'RUTE',
+                            ),
+                          ),
+                        );
 
-                  // 🔥 JIKA PETA MEMBERI KABAR "TRUE" (TUGAS SELESAI), REFRESH LIST!
-                  if (result == true) {
-                    _fetchMyTasks();
-                  }
-                },
-                icon: const Icon(Icons.navigation_rounded, color: Colors.white),
-                label: const Text(
-                  'MULAI TUGAS & NAVIGASI',
+                        if (result == true) {
+                          _fetchMyTasks();
+                        }
+                      },
+                icon: Icon(
+                  isSelesai ? Icons.check_circle_rounded : Icons.navigation_rounded, 
+                  color: isSelesai ? Colors.grey.shade600 : Colors.white
+                ),
+                label: Text(
+                  isSelesai ? 'TUGAS SELESAI' : 'MULAI TUGAS & NAVIGASI',
                   style: TextStyle(
                     fontWeight: FontWeight.w900,
                     fontSize: 13,
-                    color: Colors.white,
+                    color: isSelesai ? Colors.grey.shade600 : Colors.white,
                     letterSpacing: 0.5,
                   ),
                 ),
