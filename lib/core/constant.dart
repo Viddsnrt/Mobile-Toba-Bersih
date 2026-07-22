@@ -28,6 +28,7 @@ class ApiConfig {
 
   // ── Wilayah ─────────────────────────────────────────────────────
   static const String wilayahPublic = '$apiUrl/wilayah/public';
+  static const String checkLocation = '$apiUrl/wilayah/check-location';
 
   // ── Penugasan (tugas supir) ─────────────────────────────────────
   static const String penugasan = '$apiUrl/penugasan';

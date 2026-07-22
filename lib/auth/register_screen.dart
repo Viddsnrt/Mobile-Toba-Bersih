@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
+import 'package:geolocator/geolocator.dart';
 import 'package:toba_bersih/core/constant.dart';
 
 class RegisterScreen extends StatefulWidget {
@@ -21,6 +22,27 @@ class _RegisterScreenState extends State<RegisterScreen> {
       TextEditingController(); // 🔥 TAMBAHAN UNTUK KONFIRMASI PASSWORD
   final TextEditingController _addressController =
       TextEditingController(); // 🔥 TAMBAHAN UNTUK DETAIL ALAMAT
+  final TextEditingController _phoneController =
+      TextEditingController(); // 🔥 Nomor HP (opsional di backend)
+
+  // 🔥 Jenis pelanggan (sinkron dengan daftar di web admin —
+  // ManagedatapelangganMasyarakat.tsx -> JENIS_USAHA_OPTIONS)
+  static const List<String> _jenisUsahaOptions = [
+    'Rumah Tangga', 'Hotel Bintang 1', 'Hotel Bintang 2', 'Hotel Bintang 3',
+    'Asrama', 'Kantor Pemerintah', 'Kantor Swasta', 'Restoran', 'Café',
+    'Villa', 'Toko/Kedai', 'Kios Dagang', 'Pelabuhan', 'Sekolah',
+    'Ruko', 'Rumah Makan', 'Panglong', 'Gereja', 'Perum Tentara',
+  ];
+  String? _selectedJenisUsaha;
+
+  // ── 📍 Deteksi lokasi GPS presisi (bukan cuma pilih wilayah/kelurahan) ──
+  // Dipakai supaya koordinat rumah pelanggan akurat untuk tracking truk,
+  // dan supaya bisa divalidasi apakah titik GPS itu benar-benar berada
+  // di dalam wilayah/kelurahan yang mereka pilih di dropdown.
+  Position? _detectedPosition;
+  bool _isDetectingLocation = false;
+  String? _locationErrorText; // pesan error/peringatan lokasi (kalau ada)
+  bool _locationMatchesWilayah = false; // hasil cek geofence ke backend
 
   bool _isLoading = false;
   bool _isPasswordVisible = false;
@@ -109,10 +131,128 @@ class _RegisterScreenState extends State<RegisterScreen> {
     return [];
   }
 
+  // 📍 Ambil koordinat GPS presisi perangkat, lalu cek apakah cocok
+  // dengan wilayah yang sudah dipilih di dropdown (kalau sudah dipilih).
+  Future<void> _detectLocation() async {
+    setState(() {
+      _isDetectingLocation = true;
+      _locationErrorText = null;
+    });
+
+    try {
+      bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!serviceEnabled) {
+        setState(() {
+          _isDetectingLocation = false;
+          _locationErrorText =
+              'Layanan lokasi (GPS) perangkat Anda sedang mati. Aktifkan dulu lalu coba lagi.';
+        });
+        return;
+      }
+
+      LocationPermission permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        setState(() {
+          _isDetectingLocation = false;
+          _locationErrorText =
+              'Izin lokasi ditolak. Aplikasi butuh lokasi Anda untuk mencocokkan alamat rumah dengan wilayah yang dipilih.';
+        });
+        return;
+      }
+
+      final position = await Geolocator.getCurrentPosition(
+        desiredAccuracy: LocationAccuracy.high,
+      );
+
+      if (!mounted) return;
+      setState(() => _detectedPosition = position);
+
+      // Kalau wilayah sudah dipilih, langsung cocokkan ke backend
+      if (_selectedWilayahId != null) {
+        await _checkGeofence();
+      } else {
+        setState(() => _isDetectingLocation = false);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _isDetectingLocation = false;
+          _locationErrorText = 'Gagal mendeteksi lokasi: $e';
+        });
+      }
+    }
+  }
+
+  // 📍 Cek ke backend (POST /api/wilayah/check-location) apakah titik
+  // GPS yang terdeteksi berada di dalam radius wilayah yang dipilih.
+  Future<void> _checkGeofence() async {
+    if (_detectedPosition == null || _selectedWilayahId == null) return;
+
+    setState(() => _isDetectingLocation = true);
+    try {
+      final response = await http.post(
+        Uri.parse(ApiConfig.checkLocation),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'latitude': _detectedPosition!.latitude,
+          'longitude': _detectedPosition!.longitude,
+        }),
+      );
+      final data = jsonDecode(response.body);
+      final List<dynamic> wilayahCocok = data['wilayah'] ?? [];
+
+      final cocokDenganPilihan = wilayahCocok.any(
+        (w) => w['id'].toString() == _selectedWilayahId,
+      );
+
+      if (mounted) {
+        setState(() {
+          _isDetectingLocation = false;
+          _locationMatchesWilayah = cocokDenganPilihan;
+          if (!cocokDenganPilihan) {
+            final namaWilayahTerpilih = _wilayahList.firstWhere(
+              (w) => w['id'].toString() == _selectedWilayahId,
+              orElse: () => {'name': 'yang dipilih'},
+            )['name'];
+            final saran = wilayahCocok.isNotEmpty
+                ? ' Lokasi Anda terdeteksi lebih dekat dengan wilayah "${wilayahCocok[0]['name']}".'
+                : ' Lokasi Anda terdeteksi jauh dari semua wilayah terdaftar.';
+            _locationErrorText =
+                'Lokasi GPS Anda sepertinya tidak berada di wilayah "$namaWilayahTerpilih".$saran Periksa kembali dropdown wilayah, atau pastikan Anda mendaftar dari rumah Anda.';
+          } else {
+            _locationErrorText = null;
+          }
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _isDetectingLocation = false;
+          // Jangan blok registrasi hanya karena gagal cek geofence
+          // (mis. jaringan lambat) — validasi final tetap dilakukan
+          // ulang secara otentik oleh backend saat submit.
+          _locationErrorText = null;
+        });
+      }
+    }
+  }
+
   Future<void> _register() async {
     // Jalankan validasi secara real-time
     if (!_formKey.currentState!.validate()) {
       _showErrorSnackBar('Mohon perbaiki data yang masih merah.');
+      return;
+    }
+
+    // 📍 Lokasi GPS wajib terdeteksi dulu — backend menolak tanpa ini,
+    // dan tanpa titik presisi ini truk tidak bisa dilacak sampai ke
+    // rumah pelanggan.
+    if (_detectedPosition == null) {
+      _showErrorSnackBar('Deteksi lokasi Anda terlebih dahulu sebelum mendaftar.');
       return;
     }
 
@@ -131,9 +271,22 @@ class _RegisterScreenState extends State<RegisterScreen> {
           'password': _passwordController.text.trim(),
           'passwordConfirm': _passwordConfirmController.text
               .trim(), // 🔥 Sesuai dengan controller backend
-          'address': _addressController.text
-              .trim(), // 🔥 Mengirim alamat detail
-          'wilayahId': _selectedWilayahId, // 🔥 Mengirim ID zonasi
+          'phoneNumber': _phoneController.text.trim().isEmpty
+              ? null
+              : _phoneController.text.trim(),
+          // 🔥 FIX: backend authController.ts membaca `alamat`, bukan
+          // `address` — sebelumnya field ini tidak pernah sampai ke
+          // backend sehingga selalu muncul "Alamat harus diisi".
+          'alamat': _addressController.text.trim(),
+          // 🔥 FIX: backend membaca `locationId`, bukan `wilayahId`.
+          'locationId': _selectedWilayahId,
+          // 🔥 FIX: backend WAJIB menerima `jenisUsaha` untuk membuat
+          // baris Pelanggan — sebelumnya field ini tidak pernah dikirim
+          // sama sekali dari form.
+          'jenisUsaha': _selectedJenisUsaha,
+          // 📍 Koordinat GPS presisi rumah pelanggan (lihat _detectLocation)
+          'latitude': _detectedPosition!.latitude,
+          'longitude': _detectedPosition!.longitude,
         }),
       );
 
@@ -214,6 +367,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     _passwordController.dispose();
     _passwordConfirmController.dispose();
     _addressController.dispose();
+    _phoneController.dispose();
     super.dispose();
   }
 
@@ -429,10 +583,28 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           setState(() {
                             _selectedWilayahId = value;
                           });
+                          // Kalau lokasi sudah terdeteksi, cocokkan ulang
+                          // dengan wilayah baru yang dipilih.
+                          if (_detectedPosition != null) {
+                            _checkGeofence();
+                          }
                         },
                       );
                     },
                   ),
+                  const SizedBox(height: 20),
+
+                  // ======================= 📍 DETEKSI LOKASI GPS =======================
+                  Text(
+                    'Lokasi Anda',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.grey.shade700,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  _buildLocationCard(),
                   const SizedBox(height: 20),
 
                   // ======================= INPUT DETAIL ALAMAT =======================
@@ -458,6 +630,72 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       hint: 'Jl. Contoh No. 12, RT/RW...',
                       icon: Icons.home_outlined,
                     ),
+                  ),
+                  const SizedBox(height: 20),
+
+                  // ======================= INPUT NOMOR HP (opsional) =======================
+                  Text(
+                    'Nomor HP (opsional)',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.grey.shade700,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextFormField(
+                    controller: _phoneController,
+                    keyboardType: TextInputType.phone,
+                    style: const TextStyle(fontWeight: FontWeight.w500),
+                    decoration: _inputDecoration(
+                      hint: '08xxxxxxxxxx',
+                      icon: Icons.phone_outlined,
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+
+                  // ======================= DROPDOWN JENIS PELANGGAN =======================
+                  // 🔥 WAJIB diisi — backend menolak registrasi tanpa ini
+                  // (dipakai juga sebagai kategori di tabel Data Pelanggan
+                  // web admin).
+                  Text(
+                    'Jenis Pelanggan',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.grey.shade700,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    value: _selectedJenisUsaha,
+                    isExpanded: true,
+                    icon: Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      color: Colors.green.shade700,
+                    ),
+                    validator: (value) => value == null
+                        ? 'Pilih jenis pelanggan terlebih dahulu'
+                        : null,
+                    decoration: _inputDecoration(
+                      hint: 'Pilih jenis pelanggan...',
+                      icon: Icons.category_outlined,
+                    ),
+                    items: _jenisUsahaOptions.map((jenis) {
+                      return DropdownMenuItem<String>(
+                        value: jenis,
+                        child: Text(
+                          jenis,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.w500),
+                        ),
+                      );
+                    }).toList(),
+                    onChanged: (value) {
+                      setState(() {
+                        _selectedJenisUsaha = value;
+                      });
+                    },
                   ),
                   const SizedBox(height: 20),
 
@@ -599,6 +837,128 @@ class _RegisterScreenState extends State<RegisterScreen> {
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  // 📍 Kartu deteksi lokasi GPS — mirip kartu "LOKASI ANDA" di halaman lain.
+  Widget _buildLocationCard() {
+    final bool sudahDeteksi = _detectedPosition != null;
+    final bool adaMasalah = _locationErrorText != null;
+
+    final Color accentColor = adaMasalah
+        ? Colors.orange.shade700
+        : (sudahDeteksi ? Colors.green.shade600 : Colors.grey.shade500);
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: adaMasalah
+            ? Colors.orange.shade50
+            : (sudahDeteksi ? Colors.green.shade50 : Colors.grey.shade50),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: adaMasalah
+              ? Colors.orange.shade200
+              : (sudahDeteksi ? Colors.green.shade200 : Colors.grey.shade200),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.location_on_rounded, size: 16, color: Colors.pink.shade400),
+              const SizedBox(width: 6),
+              Text(
+                'LOKASI ANDA',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 0.5,
+                  color: Colors.grey.shade600,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (_isDetectingLocation)
+            Row(
+              children: [
+                SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.green.shade600),
+                ),
+                const SizedBox(width: 12),
+                const Text('Mendeteksi lokasi...', style: TextStyle(fontWeight: FontWeight.w600)),
+              ],
+            )
+          else if (sudahDeteksi)
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  adaMasalah ? Icons.warning_rounded : Icons.check_circle_rounded,
+                  color: accentColor,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        adaMasalah ? 'Lokasi tidak sesuai wilayah' : 'Lokasi berhasil terdeteksi',
+                        style: TextStyle(fontWeight: FontWeight.w800, color: accentColor),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${_detectedPosition!.latitude.toStringAsFixed(6)}, ${_detectedPosition!.longitude.toStringAsFixed(6)}',
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          color: Colors.grey.shade600,
+                          fontSize: 13,
+                        ),
+                      ),
+                      if (adaMasalah) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          _locationErrorText!,
+                          style: TextStyle(fontSize: 12, color: Colors.orange.shade900, height: 1.4),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            )
+          else
+            Text(
+              adaMasalah
+                  ? _locationErrorText!
+                  : 'Lokasi rumah Anda dibutuhkan agar truk sampah bisa melacak alamat Anda dengan tepat.',
+              style: TextStyle(fontSize: 12, color: Colors.grey.shade600, height: 1.4),
+            ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            height: 42,
+            child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.green.shade700,
+                side: BorderSide(color: Colors.green.shade300),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+              onPressed: _isDetectingLocation ? null : _detectLocation,
+              icon: Icon(sudahDeteksi ? Icons.refresh_rounded : Icons.my_location_rounded, size: 18),
+              label: Text(
+                sudahDeteksi ? 'Deteksi Ulang' : 'Deteksi Lokasi Saya',
+                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
