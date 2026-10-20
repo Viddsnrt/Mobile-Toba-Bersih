@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
@@ -30,17 +31,36 @@ class LiveTrackingScreen extends StatefulWidget {
   State<LiveTrackingScreen> createState() => _LiveTrackingScreenState();
 }
 
-class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
+class _LiveTrackingScreenState extends State<LiveTrackingScreen>
+    with TickerProviderStateMixin {
   late LatLng _currentTruckPos;
   final MapController _mapController = MapController();
 
   IO.Socket? socket;
+
+  // ── Animasi marker (lerp antar ping supaya truk tidak "teleport") ──
+  late final AnimationController _moveCtl;
+  Tween<LatLng>? _moveTween;
+
+  // ── Status koneksi socket + waktu update posisi terakhir ──
+  String _socketStatus = 'connecting'; // connecting | connected | disconnected
+  DateTime? _lastPingAt;
+  Timer? _statusTicker;
 
   @override
   void initState() {
     super.initState();
     // Set posisi awal dari data saat tombol "Lacak" diklik
     _currentTruckPos = LatLng(widget.truckLat, widget.truckLng);
+    _moveCtl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1200),
+      value: 1.0,
+    );
+    // Rebuild 1 dtk sekali untuk teks "posisi X dtk lalu".
+    _statusTicker = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
     _initSocket();
   }
 
@@ -53,36 +73,64 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
 
     socket!.connect();
 
+    socket!.on('connect', (_) {
+      if (mounted) setState(() => _socketStatus = 'connected');
+    });
+    socket!.on('disconnect', (_) {
+      if (mounted) setState(() => _socketStatus = 'disconnected');
+    });
+    socket!.on('connect_error', (_) {
+      if (mounted) setState(() => _socketStatus = 'disconnected');
+    });
+
     // Pastikan event ini sama dengan yang dipancarkan oleh Node.js kamu
     socket!.on('truck_location_update', (data) {
       if (!mounted || data == null) return;
 
       // 🔥 Server menyiarkan event ini untuk SEMUA truk yang sedang
-      // aktif, jadi kalau kita tahu truckId yang sedang dilacak,
-      // abaikan update yang bukan untuk truk ini.
+      // aktif; filter biar update truk lain tidak menimpa marker truk ini.
       if (widget.truckId != null &&
           data['truckId'] != null &&
           data['truckId'].toString() != widget.truckId) {
         return;
       }
 
-      if (mounted) {
-        setState(() {
-          // Update titik koordinat truk dengan data terbaru dari server
-          _currentTruckPos = LatLng(
-            double.parse(data['latitude'].toString()),
-            double.parse(data['longitude'].toString()),
-          );
+      final newTarget = LatLng(
+        double.parse(data['latitude'].toString()),
+        double.parse(data['longitude'].toString()),
+      );
 
-          // 🔥 Pindahkan kamera otomatis mengikuti pergerakan truk
-          _mapController.move(_currentTruckPos, _mapController.camera.zoom);
-        });
-      }
+      setState(() {
+        _moveTween = Tween<LatLng>(begin: _currentTruckPos, end: newTarget);
+        _currentTruckPos = newTarget;
+        _lastPingAt = DateTime.now();
+      });
+      _mapController.move(newTarget, _mapController.camera.zoom);
+      _moveCtl.forward(from: 0.0);
     });
+  }
+
+  LatLng get _markerPoint {
+    final tween = _moveTween;
+    if (tween != null && _moveCtl.isAnimating) {
+      return tween.evaluate(CurvedAnimation(parent: _moveCtl, curve: Curves.linear));
+    }
+    return _currentTruckPos;
+  }
+
+  String get _statusText {
+    if (_socketStatus == 'disconnected') return 'Koneksi live terputus — mencoba lagi…';
+    if (_socketStatus == 'connecting') return 'Menghubungkan ke server live…';
+    if (_lastPingAt == null) return widget.statusText ?? 'Menunggu posisi pertama truk…';
+    final s = DateTime.now().difference(_lastPingAt!).inSeconds.clamp(0, 999);
+    final base = widget.statusText ?? 'Live GPS aktif';
+    return '$base • posisi terkirim ${s < 5 ? 'baru saja' : '$s dtk lalu'}';
   }
 
   @override
   void dispose() {
+    _statusTicker?.cancel();
+    _moveCtl.dispose();
     socket?.disconnect();
     socket?.dispose();
     super.dispose();
@@ -116,24 +164,25 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
                 urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                 userAgentPackageName: 'com.example.toba_bersih',
               ),
-              // Layer Marker (Pin Truk yang akan bergerak)
-              MarkerLayer(
-                markers: [
-                  Marker(
-                    point: _currentTruckPos, // Titik ini akan terus berubah
-                    width: 60,
-                    height: 60,
-                    child: const Column(
-                      children: [
-                        Icon(
-                          Icons.local_shipping_rounded,
-                          color: Colors.green,
-                          size: 36,
-                        ),
-                      ],
+              // Layer Marker — dibungkus AnimatedBuilder supaya PIN
+              // (posisi point di peta) ikut ter-lerp halus antar ping,
+              // bukan "teleport" tiap 5 detik.
+              AnimatedBuilder(
+                animation: _moveCtl,
+                builder: (context, _) => MarkerLayer(
+                  markers: [
+                    Marker(
+                      point: _markerPoint,
+                      width: 60,
+                      height: 60,
+                      child: const Icon(
+                        Icons.local_shipping_rounded,
+                        color: Colors.green,
+                        size: 36,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ],
           ),
@@ -200,19 +249,23 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
                               ),
                             ),
                             const SizedBox(height: 4),
-                            // Info status/progress asli dari backend (jarak/rute/
-                            // titik selesai), bukan lagi teks statis hardcode.
+                            // Info status/progress dari backend (jarak/rute/
+                            // titik selesai) + status koneksi socket live.
                             Row(
                               children: [
-                                const Icon(
-                                  Icons.sensors_rounded,
+                                Icon(
+                                  _socketStatus == 'connected'
+                                      ? Icons.sensors_rounded
+                                      : Icons.wifi_off_rounded,
                                   size: 14,
-                                  color: Colors.blue,
+                                  color: _socketStatus == 'connected'
+                                      ? Colors.blue
+                                      : Colors.orange,
                                 ),
                                 const SizedBox(width: 4),
                                 Expanded(
                                   child: Text(
-                                    widget.statusText ?? 'Live GPS Aktif',
+                                    _statusText,
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(

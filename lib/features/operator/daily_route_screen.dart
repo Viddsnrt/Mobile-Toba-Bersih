@@ -25,6 +25,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'package:toba_bersih/core/constant.dart';
 import 'package:toba_bersih/core/api_client.dart';
+import 'package:toba_bersih/core/driver_location_pusher.dart';
 
 class DailyRouteScreen extends StatefulWidget {
   const DailyRouteScreen({super.key});
@@ -50,6 +51,10 @@ class _DailyRouteScreenState extends State<DailyRouteScreen> {
   LatLng? _currentPos;
   StreamSubscription<Position>? _positionStream;
 
+  // Status telemetry GPS (DriverLocationPusher): 'live' = terkirim, selain
+  // itu = pesan peringatan (circulasi di panel, bukan snackbar spam).
+  String? _pusherStatus;
+
   @override
   void initState() {
     super.initState();
@@ -59,6 +64,7 @@ class _DailyRouteScreenState extends State<DailyRouteScreen> {
   @override
   void dispose() {
     _positionStream?.cancel();
+    unawaited(DriverLocationPusher.instance.stop());
     super.dispose();
   }
 
@@ -164,6 +170,15 @@ class _DailyRouteScreenState extends State<DailyRouteScreen> {
         Uri.parse(ApiConfig.mulaiKerja),
         headers: headers,
         body: jsonEncode({'truckId': _truckId}),
+      );
+
+      // 2b) Aktifkan telemetry GPS real-time (throttle 5 dtk di pusher).
+      DriverLocationPusher.instance.start(
+        truckId: _truckId!,
+        onStatus: (status) {
+          if (!mounted || status == _pusherStatus) return;
+          setState(() => _pusherStatus = status);
+        },
       );
 
       // 3) Ambil progress waypoint hari ini
@@ -476,6 +491,27 @@ class _DailyRouteScreenState extends State<DailyRouteScreen> {
                   color: Colors.indigo.shade600,
                 ),
               ),
+              // Ventilasi status telemetry GPS kecil (bukan snackbar spam):
+              // hanya tampil kalau BUKAN 'live'.
+              if (_pusherStatus != null && _pusherStatus != 'live') ...[
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    const Icon(Icons.info_outline_rounded, size: 14, color: Colors.orange),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        _pusherStatus!,
+                        style: TextStyle(
+                          color: Colors.orange.shade800,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ],
           ),
         ),

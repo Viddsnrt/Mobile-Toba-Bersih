@@ -2,13 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:toba_bersih/core/constant.dart';
+import 'package:toba_bersih/core/api_client.dart';
+import 'package:toba_bersih/core/driver_location_pusher.dart';
 import 'dart:async';
 import 'dart:io'; 
 import 'package:image_picker/image_picker.dart'; 
-import 'package:socket_io_client/socket_io_client.dart' as IO;
 import 'package:http/http.dart' as http; 
 import 'dart:convert';
-import 'package:toba_bersih/core/constant.dart';
 
 class DriverMapScreen extends StatefulWidget {
   final String taskId; 
@@ -42,27 +43,35 @@ class _DriverMapScreenState extends State<DriverMapScreen> {
 
   // 🔥 STATE BARU: Menampung banyak foto bukti
   List<XFile> _buktiFotoList = []; 
-
-  IO.Socket? socket;
-
-
   @override
   void initState() {
     super.initState();
-    _initSocket();
+    _initPusher();
     _startLocationTracking();
   }
-
-  void _initSocket() {
-    socket = IO.io(ApiConfig.socketUrl, <String, dynamic>{
-      'transports': ['websocket'],
-      'autoConnect': false,
-    });
-
-    socket!.connect();
-    socket!.onConnect(
-      (_) => debugPrint('🔌 [Supir] Terhubung ke WebSocket Server!'),
-    );
+  // 🔥 Sumber GPS real-time sekarang: device supir → POST /api/tracking/
+  // update-lokasi (throttle 5 dtk) via DriverLocationPusher. Dulu: emit socket
+  // raw 'driver_location_update' yang tidak pernah didengar backend (tidak
+  // ada handler) + driverId hardcoded '2' → posisi tidak pernah sampai
+  // konsumen (web admin / warga).
+  Future<void> _initPusher() async {
+    try {
+      final headers = await ApiClient.authHeaders();
+      final res = await http.get(Uri.parse(ApiConfig.truckSaya), headers: headers);
+      final data = jsonDecode(res.body);
+      if (res.statusCode == 200 && data['success'] == true) {
+        await DriverLocationPusher.instance.start(
+          truckId: data['data']['id'].toString(),
+          onStatus: null, // log rute tergantung flavor di DailyRouteScreen.
+        );
+      } else if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(data['message']?.toString() ?? 'Truk belum terhubung ke akun supir.')),
+        );
+      }
+    } catch (_) {
+      // Offline → tick pusher selanjutnya otomatis mencoba lagi.
+    }
   }
 
   Future<void> _startLocationTracking() async {
@@ -102,14 +111,6 @@ class _DriverMapScreenState extends State<DriverMapScreen> {
           _currentDriverPos = LatLng(position.latitude, position.longitude);
           _calculateDistance();
           _mapController.move(_currentDriverPos!, _mapController.camera.zoom);
-
-          if (socket != null && socket!.connected) {
-            socket!.emit('driver_location_update', {
-              'driverId': '2', 
-              'latitude': position.latitude,
-              'longitude': position.longitude,
-            });
-          }
         });
       }
     });
@@ -210,9 +211,7 @@ class _DriverMapScreenState extends State<DriverMapScreen> {
 
   @override
   void dispose() {
-    _positionStream?.cancel(); 
-    socket?.disconnect(); 
-    socket?.dispose();
+    unawaited(DriverLocationPusher.instance.stop());
     super.dispose();
   }
 

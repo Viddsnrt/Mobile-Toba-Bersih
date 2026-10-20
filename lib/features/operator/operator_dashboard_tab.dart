@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:geolocator/geolocator.dart';
 
 import 'driver_map_screen.dart'; // Sesuaikan import Peta Supir kamu
+import 'daily_route_screen.dart';
 import 'package:toba_bersih/core/constant.dart';
 import 'package:toba_bersih/core/api_client.dart';
 
@@ -268,6 +269,37 @@ class _OperatorDashboardTabState extends State<OperatorDashboardTab> {
                     ),
                   ),
                 ],
+              ),
+            ),
+            // 🔥 Jalur RUTE HARIAN — sebelumnya tidak pernah dibuka dari
+            // mana pun (DailyRouteScreen orphan). Tanpa ini, telemetry GPS
+            // real-time armada tidak pernah menyala (pusher start di layar
+            // itu, bukan di kartu tugas ADUAN).
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+              child: SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  onPressed: () async {
+                    final ok = await Navigator.push<bool>(
+                      context,
+                      MaterialPageRoute(builder: (_) => const DailyRouteScreen()),
+                    );
+                    if (ok == true) _fetchMyTasks();
+                  },
+                  icon: const Icon(Icons.route_rounded, size: 20),
+                  label: const Text(
+                    'RUTE HARIAN HARI INI • MULAI KERJA',
+                    style: TextStyle(fontWeight: FontWeight.w900, fontSize: 13, letterSpacing: 0.5),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.indigo.shade600,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                    elevation: 0,
+                  ),
+                ),
               ),
             ),
             
