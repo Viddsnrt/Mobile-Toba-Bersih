@@ -7,11 +7,16 @@
 class ApiConfig {
   ApiConfig._();
 
-  /// Base URL backend yang sudah di-hosting.
-  /// Backend Express berjalan di belakang reverse proxy (Nginx) pada domain
-  /// ini, jadi TIDAK perlu menyertakan port (":5000") lagi seperti saat
-  /// development lokal.
-  static const String baseUrl = 'https://tobabersih.tech';
+  /// Base URL backend.
+  ///
+  /// Default: IP LAN PC (HP & PC satu WiFi, lihat `ipconfig`).
+  /// Mode USB/kabel: `adb reverse tcp:5000 tcp:5000`, lalu jalankan
+  ///   flutter run --dart-define=API_BASE=http://127.0.0.1:5000
+  /// MODE PRODUKSI: --dart-define=API_BASE=https://tobabersih.tech
+  static const String baseUrl = String.fromEnvironment(
+    'API_BASE',
+    defaultValue: 'http://192.168.110.41:5000',
+  );
 
   /// Prefix untuk semua endpoint REST API.
   static const String apiUrl = '$baseUrl/api';

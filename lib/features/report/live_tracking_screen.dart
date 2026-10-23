@@ -47,6 +47,10 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen>
   DateTime? _lastPingAt;
   Timer? _statusTicker;
 
+  // Set true ketika server menyiarkan 'truck_status_update' AVAILABLE
+  // → truk sudah selesai tugas, marker tidak perlu dihitung pindah lagi.
+  bool _isSelesai = false;
+
   @override
   void initState() {
     super.initState();
@@ -108,6 +112,20 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen>
       _mapController.move(newTarget, _mapController.camera.zoom);
       _moveCtl.forward(from: 0.0);
     });
+
+    // Truk selesai tugas → server broadcast status AVAILABLE.
+    // Kalau truk lain yang selesai, abaikan (sama persis dengan filter lokasi).
+    socket!.on('truck_status_update', (data) {
+      if (!mounted || data == null || _isSelesai) return;
+      if (widget.truckId != null &&
+          data['truckId'] != null &&
+          data['truckId'].toString() != widget.truckId) {
+        return;
+      }
+      if (data['status'] != null && data['status'].toString() == 'AVAILABLE') {
+        setState(() => _isSelesai = true);
+      }
+    });
   }
 
   LatLng get _markerPoint {
@@ -121,11 +139,13 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen>
   String get _statusText {
     if (_socketStatus == 'disconnected') return 'Koneksi live terputus — mencoba lagi…';
     if (_socketStatus == 'connecting') return 'Menghubungkan ke server live…';
+    if (_isSelesai) return 'Truk telah selesai tugas untuk laporan ini.';
     if (_lastPingAt == null) return widget.statusText ?? 'Menunggu posisi pertama truk…';
     final s = DateTime.now().difference(_lastPingAt!).inSeconds.clamp(0, 999);
     final base = widget.statusText ?? 'Live GPS aktif';
     return '$base • posisi terkirim ${s < 5 ? 'baru saja' : '$s dtk lalu'}';
   }
+
 
   @override
   void dispose() {
