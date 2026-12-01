@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'dart:async'; // TimeoutException
 import 'dart:io';
 import 'package:image_picker/image_picker.dart';
 import 'package:geolocator/geolocator.dart';
@@ -185,6 +186,8 @@ class _ReportScreenState extends State<ReportScreen>
       final XFile? pickedFile = await _picker.pickImage(
         source: source,
         imageQuality: 70,
+        maxWidth: 1280, // perkecil resolusi agar upload via 4G lebih cepat
+        maxHeight: 1280,
       );
       if (pickedFile != null) {
         setState(() {
@@ -259,7 +262,9 @@ class _ReportScreenState extends State<ReportScreen>
       request.files.add(multipartFile);
 
       var streamedResponse = await request.send().timeout(
-        const Duration(seconds: 15),
+        // Harus lebih lama dari total proses backend:
+        // upload Supabase + validasi ML (maks 20 dtk) + simpan DB
+        const Duration(seconds: 60),
       );
       var response = await http.Response.fromStream(streamedResponse);
       Map<String, dynamic> data = {};
@@ -284,9 +289,21 @@ class _ReportScreenState extends State<ReportScreen>
             isError: true,
           );
       }
-    } catch (e) {
+    } on TimeoutException {
+      // Server mungkin tetap menyimpan laporan walau respons terlambat
       if (mounted)
-        _showCustomSnackBar('Terjadi kesalahan jaringan', isError: true);
+        _showCustomSnackBar(
+          'Server sedang memproses lama. Cek menu Riwayat sebelum mengirim ulang.',
+          isError: true,
+        );
+    } on SocketException {
+      if (mounted)
+        _showCustomSnackBar('Tidak ada koneksi internet', isError: true);
+    } catch (e, st) {
+      debugPrint('ERROR KIRIM LAPORAN: $e');
+      debugPrint('$st');
+      if (mounted)
+        _showCustomSnackBar('Terjadi kesalahan: $e', isError: true);
     } finally {
       if (mounted) {
         setState(() {
