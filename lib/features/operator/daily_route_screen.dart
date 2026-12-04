@@ -137,6 +137,25 @@ class _DailyRouteScreenState extends State<DailyRouteScreen> {
     );
   }
 
+  /// True bila ada titik yang dicapai (arrivedAt) pada tanggal hari ini,
+  /// menurut jam HP. Dipakai untuk mendeteksi pekerjaan yang sudah berjalan.
+  bool _adaTitikDicapaiHariIni(dynamic waypoints) {
+    if (waypoints is! List) return false;
+    final now = DateTime.now();
+    for (final wp in waypoints) {
+      final raw = wp is Map ? wp['arrivedAt'] : null;
+      if (raw is! String) continue;
+      final t = DateTime.tryParse(raw)?.toLocal();
+      if (t != null &&
+          t.year == now.year &&
+          t.month == now.month &&
+          t.day == now.day) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   Future<void> _loadRouteData() async {
     setState(() {
       _isLoading = true;
@@ -151,6 +170,17 @@ class _DailyRouteScreenState extends State<DailyRouteScreen> {
           await http.get(Uri.parse(ApiConfig.truckSaya), headers: headers);
       final truckData = jsonDecode(truckRes.body);
 
+      // Token kedaluwarsa / tidak valid: server membalas 401/403 dengan field
+      // `error` (bukan `message`), jadi beri pesan yang jelas ke supir.
+      if (truckRes.statusCode == 401 || truckRes.statusCode == 403) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage =
+              'Sesi login Anda sudah berakhir. Silakan keluar dari aplikasi lalu masuk kembali.';
+        });
+        return;
+      }
+
       if (truckRes.statusCode != 200 || truckData['success'] != true) {
         setState(() {
           _isLoading = false;
@@ -163,16 +193,41 @@ class _DailyRouteScreenState extends State<DailyRouteScreen> {
       _truckId = truckData['data']['id'].toString();
       _plateNumber = truckData['data']['plateNumber'] ?? '-';
 
-      // 2) Mulai kerja (idempotent: kalau sudah BUSY, backend akan menolak
-      //    dengan pesan "sudah dalam status bekerja" — itu bukan error fatal,
-      //    kita lanjut ambil progress yang sudah berjalan)
-      await http.post(
-        Uri.parse(ApiConfig.mulaiKerja),
+      // 2) Ambil progress waypoint hari ini DULU, sebelum "mulai kerja".
+      //    Endpoint mulai-kerja di backend me-reset SEMUA titik ke
+      //    BELUM_DILALUI bila status truk AVAILABLE. Status truk bisa berubah
+      //    jadi AVAILABLE di tengah shift (mis. auto-koreksi saat admin membuka
+      //    halaman Data Armada), sehingga memanggil mulai-kerja setiap kali
+      //    layar ini dibuka bisa menghapus progres supir hari ini.
+      var progressRes = await http.get(
+        Uri.parse(ApiConfig.progressWaypoint(_truckId!)),
         headers: headers,
-        body: jsonEncode({'truckId': _truckId}),
       );
+      var progressData = jsonDecode(progressRes.body);
 
-      // 2b) Aktifkan telemetry GPS real-time (throttle 5 dtk di pusher).
+      // 3) Panggil mulai-kerja HANYA bila pekerjaan hari ini belum dimulai:
+      //    truk belum BUSY dan belum ada titik yang dicapai hari ini.
+      if (progressRes.statusCode == 200 && progressData['success'] == true) {
+        final bool sudahMulaiHariIni =
+            progressData['data']?['statusTruk'] == 'BUSY' ||
+                _adaTitikDicapaiHariIni(progressData['data']?['waypoints']);
+
+        if (!sudahMulaiHariIni) {
+          await http.post(
+            Uri.parse(ApiConfig.mulaiKerja),
+            headers: headers,
+            body: jsonEncode({'truckId': _truckId}),
+          );
+          // Ambil ulang progress setelah reset titik oleh mulai-kerja.
+          progressRes = await http.get(
+            Uri.parse(ApiConfig.progressWaypoint(_truckId!)),
+            headers: headers,
+          );
+          progressData = jsonDecode(progressRes.body);
+        }
+      }
+
+      // 3b) Aktifkan telemetry GPS real-time (throttle 5 dtk di pusher).
       DriverLocationPusher.instance.start(
         truckId: _truckId!,
         onStatus: (status) {
@@ -180,13 +235,6 @@ class _DailyRouteScreenState extends State<DailyRouteScreen> {
           setState(() => _pusherStatus = status);
         },
       );
-
-      // 3) Ambil progress waypoint hari ini
-      final progressRes = await http.get(
-        Uri.parse(ApiConfig.progressWaypoint(_truckId!)),
-        headers: headers,
-      );
-      final progressData = jsonDecode(progressRes.body);
 
       if (progressRes.statusCode != 200 || progressData['success'] != true) {
         setState(() {

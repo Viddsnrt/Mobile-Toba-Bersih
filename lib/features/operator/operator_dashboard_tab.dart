@@ -83,6 +83,7 @@ class _OperatorDashboardTabState extends State<OperatorDashboardTab> {
     try {
       final response = await http.get(
         Uri.parse(ApiConfig.penugasanByDriver(widget.driverId)),
+        headers: await ApiClient.authHeaders(),
       );
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);

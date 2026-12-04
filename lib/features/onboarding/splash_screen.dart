@@ -6,6 +6,7 @@ import '../../auth/login_screen.dart';
 import 'onboarding_screen.dart'; 
 import 'package:toba_bersih/main.dart'; 
 import 'package:toba_bersih/features/operator/operator_home_screen.dart';
+import 'package:toba_bersih/core/api_client.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -39,6 +40,22 @@ class _SplashScreenState extends State<SplashScreen> {
 
     final bool isLoggedIn = prefs.getBool('is_logged_in') ?? false;
     final String? encryptedToken = prefs.getString('auth_token');
+
+    // Token JWT dari server punya masa berlaku. Kalau sudah lewat, semua
+    // request yang butuh login akan ditolak server, jadi minta login ulang
+    // daripada membiarkan pengguna melihat error yang membingungkan.
+    final bool tokenExpired = await ApiClient.isTokenExpired();
+    if (!mounted) return;
+
+    if (isLoggedIn && encryptedToken != null && tokenExpired) {
+      await ApiClient.clearSession();
+      if (!mounted) return;
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (context) => const LoginScreen()),
+      );
+      return;
+    }
 
     if (isLoggedIn && encryptedToken != null) {
       final String role = prefs.getString('user_role') ?? 'WARGA';

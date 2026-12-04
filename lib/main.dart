@@ -66,6 +66,7 @@ class DashboardProvider extends ChangeNotifier {
 
       final response = await http.get(
         Uri.parse(ApiConfig.laporanByUser(savedUserId)),
+        headers: await ApiClient.authHeaders(),
       );
 
       if (response.statusCode == 200) {
@@ -105,6 +106,7 @@ class NotificationProvider extends ChangeNotifier {
 
       final response = await http.get(
         Uri.parse(ApiConfig.notifikasiUser(userId)),
+        headers: await ApiClient.authHeaders(),
       );
 
       if (response.statusCode == 200) {

@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'success_screen.dart';
 import 'package:toba_bersih/core/constant.dart';
+import 'package:toba_bersih/core/api_client.dart';
 
 class ReportScreen extends StatefulWidget {
   const ReportScreen({super.key});
@@ -246,6 +247,7 @@ class _ReportScreenState extends State<ReportScreen>
     try {
       var uri = Uri.parse(ApiConfig.laporanCreate);
       var request = http.MultipartRequest('POST', uri);
+      request.headers.addAll(await ApiClient.authHeadersMultipart());
 
       request.fields['description'] =
           "[${_titleController.text}] - ${_descController.text}";

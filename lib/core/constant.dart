@@ -9,13 +9,16 @@ class ApiConfig {
 
   /// Base URL backend.
   ///
-  /// Default: IP LAN PC (HP & PC satu WiFi, lihat `ipconfig`).
-  /// Mode USB/kabel: `adb reverse tcp:5000 tcp:5000`, lalu jalankan
+  /// Default: server PRODUKSI (https://tobabersih.tech), supaya build untuk
+  /// Play Store tidak pernah mengarah ke IP laptop walau lupa --dart-define.
+  ///
+  /// Development lokal (HP & PC satu WiFi, lihat `ipconfig`):
+  ///   flutter run --dart-define=API_BASE=http://192.168.x.x:5000
+  /// Mode USB/kabel: `adb reverse tcp:5000 tcp:5000`, lalu
   ///   flutter run --dart-define=API_BASE=http://127.0.0.1:5000
-  /// MODE PRODUKSI: --dart-define=API_BASE=https://tobabersih.tech
   static const String baseUrl = String.fromEnvironment(
     'API_BASE',
-    defaultValue: 'http://192.168.110.41:5000',
+    defaultValue: 'https://tobabersih.tech',
   );
 
   /// Prefix untuk semua endpoint REST API.

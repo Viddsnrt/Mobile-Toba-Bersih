@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
 import 'package:toba_bersih/core/constant.dart';
+import 'package:toba_bersih/core/api_client.dart';
 
 class EditProfileScreen extends StatefulWidget {
   const EditProfileScreen({super.key});
@@ -90,7 +91,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       var url = Uri.parse(ApiConfig.updateProfile);
       var response = await http.put(
         url,
-        headers: {'Content-Type': 'application/json'},
+        headers: await ApiClient.authHeaders(),
         body: jsonEncode({
           'userId': userId,
           'fullName': _nameController.text.trim(),

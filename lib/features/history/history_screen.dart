@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart'; // 🔥 IMPORT INI 
 // Pastikan file ini ada di folder yang sama
 import 'report_detail_screen.dart';
 import 'package:toba_bersih/core/constant.dart';
+import 'package:toba_bersih/core/api_client.dart';
 
 class HistoryScreen extends StatefulWidget {
   const HistoryScreen({super.key});
@@ -78,6 +79,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
       // 🔥 2. GUNAKAN ID TERSEBUT DI URL API
       final response = await http.get(
         Uri.parse(ApiConfig.laporanByUser(userId)),
+        headers: await ApiClient.authHeaders(),
       );
 
       if (response.statusCode == 200) {
@@ -264,6 +266,10 @@ class _HistoryScreenState extends State<HistoryScreen> {
       statusColor = Colors.green.shade600;
       statusLabel = 'Selesai';
       statusIcon = Icons.check_circle_rounded;
+    } else if (statusLabel == 'DITOLAK') {
+      statusColor = Colors.red.shade600;
+      statusLabel = 'Ditolak';
+      statusIcon = Icons.cancel_rounded;
     }
 
     String formattedDate = 'Waktu tidak diketahui';

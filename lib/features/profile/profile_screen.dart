@@ -10,6 +10,7 @@ import 'about_screen.dart';
 
 // Sesuaikan path ini dengan letak LoginScreen kamu
 import 'package:toba_bersih/auth/login_screen.dart';
+import 'package:toba_bersih/core/api_client.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -90,8 +91,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
               // ==========================================================
               // 🔥 MENGHAPUS LOCAL STORAGE (Membuktikan data dikelola dengan aman)
               // ==========================================================
-              final prefs = await SharedPreferences.getInstance();
-              await prefs.clear(); // Menghapus token enkripsi, bool, dan data profil
+              // Menghapus token, bool, dan data profil — kecuali penanda
+              // onboarding, supaya onboarding tidak muncul lagi.
+              await ApiClient.clearSession();
 
               if (!context.mounted) return;
               Navigator.pushAndRemoveUntil(

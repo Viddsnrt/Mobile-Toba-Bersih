@@ -7,6 +7,8 @@ import 'package:toba_bersih/auth/login_screen.dart';
 import 'package:toba_bersih/features/profile/privacy_policy_screen.dart'; 
 import 'package:toba_bersih/features/profile/help_center_screen.dart';
 import 'package:toba_bersih/core/constant.dart';
+import 'package:toba_bersih/core/api_client.dart';
+import 'package:toba_bersih/core/driver_location_pusher.dart';
 
 class OperatorProfileTab extends StatefulWidget {
   final String driverId;
@@ -35,7 +37,10 @@ class _OperatorProfileTabState extends State<OperatorProfileTab> {
   Future<void> _fetchTaskStats() async {
     try {
       // 🔥 PERBAIKAN: Arahkan URL ke endpoint penugasan dengan query driverId
-      final response = await http.get(Uri.parse(ApiConfig.penugasanByDriver(widget.driverId)));
+      final response = await http.get(
+        Uri.parse(ApiConfig.penugasanByDriver(widget.driverId)),
+        headers: await ApiClient.authHeaders(),
+      );
       
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
@@ -78,8 +83,10 @@ class _OperatorProfileTabState extends State<OperatorProfileTab> {
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))
             ),
             onPressed: () async {
-              final prefs = await SharedPreferences.getInstance();
-              await prefs.clear(); 
+              // Hentikan pengiriman GPS truk, lalu hapus sesi login
+              // (penanda onboarding tetap disimpan).
+              await DriverLocationPusher.instance.stop();
+              await ApiClient.clearSession();
 
               if (!context.mounted) return;
               Navigator.pushAndRemoveUntil(

@@ -171,6 +171,7 @@ class _DriverMapScreenState extends State<DriverMapScreen> {
 
       var uri = Uri.parse(ApiConfig.penugasanStatus(widget.taskId.toString()));
       var request = http.MultipartRequest('PATCH', uri);
+      request.headers.addAll(await ApiClient.authHeadersMultipart());
 
       request.fields['status'] = 'SELESAI';
 

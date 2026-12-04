@@ -100,6 +100,12 @@ class _ReportDetailScreenState extends State<ReportDetailScreen> {
       statusLabel = 'Selesai';
       statusColor = Colors.green.shade600;
     }
+    if (status == 'DITOLAK') {
+      statusLabel = 'Ditolak';
+      statusColor = Colors.red.shade600;
+    }
+    final String alasanPenolakan =
+        (_currentReportData['rejectionReason'] ?? '').toString().trim();
 
     String jenisSampah = _currentReportData['jenisSampah'] ?? 'Laporan Umum';
     jenisSampah = jenisSampah.replaceAll('_', ' ');
@@ -363,6 +369,51 @@ class _ReportDetailScreenState extends State<ReportDetailScreen> {
                   ),
 
                   const SizedBox(height: 36),
+
+                  // Info penolakan: tampilkan alasan dari admin DLH
+                  if (status == 'DITOLAK') ...[
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: Colors.red.shade50,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: Colors.red.shade200),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(Icons.cancel_rounded, color: Colors.red.shade600),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Laporan tidak dapat diproses',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    color: Colors.red.shade800,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  alasanPenolakan.isNotEmpty
+                                      ? 'Alasan: $alasanPenolakan'
+                                      : 'Laporan ini ditolak oleh petugas DLH.',
+                                  style: TextStyle(
+                                    color: Colors.red.shade900,
+                                    height: 1.4,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                  ],
 
                   // Lacak Progress Timeline
                   const Text(
